@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sfida QR Offline - Tris P2P</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <!-- QRCode.js per generare QR -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- jsQR per leggere QR dalla fotocamera -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #09090b;
+            color: #f4f4f5;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Contenitore QR con bordo bianco ad alto contrasto per scansione rapida */
+        .qr-wrapper {
+            background-color: #ffffff;
+            padding: 16px;
+            border-radius: 16px;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+        }
+        .qr-wrapper img, .qr-wrapper canvas {
+            max-width: 100%;
+            height: auto !important;
+            border-radius: 4px;
+        }
+        /* Animazione morbida per le celle del Tris */
+        .cell-pop {
+            animation: popIn 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes popIn {
+            0% { transform: scale(0.4); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .winning-cell {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(5, 150, 105, 0.15)) !important;
+            border-color: #10b981 !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-emerald-500/30">
+
+    <!-- Header -->
+    <header class="w-full max-w-md mx-auto px-4 pt-5 pb-3 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                <svg class="w-5 h-5 text-zinc-950" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 7h3v3H7V7zm7 0h3v3h-3V7zm-7 7h3v3H7v-3zm7 0h3v3h-3v-3z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-lg font-extrabold tracking-tight leading-none">Sfida QR Offline</h1>
+                <p class="text-[11px] text-zinc-400 font-medium mt-0.5">Tris P2P senza server</p>
+            </div>
+        </div>
+        <button id="btn-home" onclick="resetToHome()" class="hidden px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition">
+            Esci
+        </button>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 w-full max-w-md mx-auto px-4 pb-6 flex flex-col justify-center">
+
+        <!-- Toast / Messaggio di stato (sostituisce alert) -->
+        <div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-zinc-800 border border-zinc-700 text-sm font-medium text-white shadow-2xl transition-all max-w-[90vw] text-center"></div>
+
+        <!-- ==================== SCHERMATA 1: HOME ==================== -->
+        <section id="view-home" class="space-y-5">
+            <div class="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800 text-sm text-zinc-300 leading-relaxed">
+                <div class="flex items-start gap-2.5">
+                    <span class="text-lg">📡</span>
+                    <p>
+                        I due telefoni devono essere sulla <strong class="text-white">stessa rete locale</strong> (Wi-Fi di casa oppure l'<strong class="text-white">Hotspot personale</strong> di uno dei due). Non serve internet né alcun server esterno!
+                    </p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                <button onclick="startAsHost()" class="w-full p-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-zinc-950 font-bold text-left transition transform active:scale-[0.98] shadow-lg shadow-emerald-500/20 flex items-center justify-between">
+                    <div>
+                        <div class="text-base font-extrabold">Crea Partita (Giocatore 1)</div>
+                        <div class="text-xs font-semibold text-zinc-900/80 mt-0.5">Host · Giochi con la X · Mostra QR Offerta</div>
+                    </div>
+                    <svg class="w-6 h-6 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                </button>
+
+                <button onclick="startAsGuest()" class="w-full p-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-white font-bold text-left transition transform active:scale-[0.98] flex items-center justify-between">
+                    <div>
+                        <div class="text-base font-extrabold">Unisciti (Giocatore 2)</div>
+                        <div class="text-xs font-medium text-zinc-400 mt-0.5">Ospite · Giochi con la O · Scansiona QR Host</div>
+                    </div>
+                    <svg class="w-6 h-6 text-cyan-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/></svg>
+                </button>
+
+                <div class="relative py-2">
+                    <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-zinc-800"></div></div>
+                    <div class="relative flex justify-center text-xs uppercase"><span class="bg-[#09090b] px-3 text-zinc-500 font-semibold">oppure</span></div>
+                </div>
+
+                <button onclick="startLocalDemo()" class="w-full p-3.5 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800 border border-dashed border-zinc-700 text-zinc-300 font-semibold text-sm transition flex items-center justify-center gap-2">
+                    <span>📱</span> Gioca sullo stesso telefono (Test Demo)
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== SCHERMATA 2: HOST (G1) ==================== -->
+        <section id="view-host" class="hidden space-y-4">
+            <div class="text-center">
+                <span class="inline-block px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 text-xs font-bold uppercase tracking-wider mb-1">Giocatore 1 · Host (X)</span>
+                <h2 class="text-xl font-extrabold">1. Fai scansionare questo QR</h2>
+                <p class="text-xs text-zinc-400 mt-1">Chiedi al Giocatore 2 di premere "Unisciti" e inquadrare questo codice.</p>
+            </div>
+
+            <div class="flex flex-col items-center justify-center py-2">
+                <div id="host-qr-loading" class="p-8 text-center text-sm text-zinc-400 animate-pulse">
+                    Generazione Offerta WebRTC...
+                </div>
+                <div id="host-qr-container" class="hidden qr-wrapper"></div>
+            </div>
+
+            <div class="flex gap-2">
+                <button onclick="copySDP('host')" class="flex-1 py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200 transition flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                    Copia codice
+                </button>
+                <button onclick="openScanner('host-answer')" class="flex-[1.6] py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    2. Scansiona Risposta G2
+                </button>
+            </div>
+
+            <!-- Fallback manuale Host -->
+            <details class="rounded-xl bg-zinc-900 border border-zinc-800 p-3 text-xs">
+                <summary class="cursor-pointer font-semibold text-zinc-400 hover:text-zinc-200 select-none">Fallback: incolla il codice di risposta a mano</summary>
+                <div class="mt-2.5 space-y-2">
+                    <textarea id="host-answer-input" rows="3" placeholder="Incolla qui il codice di risposta del Giocatore 2..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-2 text-xs text-zinc-200 font-mono focus:outline-none focus:border-emerald-500"></textarea>
+                    <button onclick="applyManualAnswer()" class="w-full py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-bold text-white transition">Connetti con codice</button>
+                </div>
+            </details>
+        </section>
+
+        <!-- ==================== SCHERMATA 3: GUEST (G2) ==================== -->
+        <section id="view-guest" class="hidden space-y-4">
+            <!-- Step 1 Guest: scansione offerta -->
+            <div id="guest-step-1" class="space-y-4">
+                <div class="text-center">
+                    <span class="inline-block px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-400 text-xs font-bold uppercase tracking-wider mb-1">Giocatore 2 · Ospite (O)</span>
+                    <h2 class="text-xl font-extrabold">1. Scansiona il QR di G1</h2>
+                    <p class="text-xs text-zinc-400 mt-1">Inquadra il codice QR mostrato sullo schermo dell'Host.</p>
+                </div>
+
+                <button onclick="openScanner('guest-offer')" class="w-full py-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-extrabold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    Apri Fotocamera
+                </button>
+
+                <!-- Fallback manuale Guest -->
+                <div class="rounded-xl bg-zinc-900 border border-zinc-800 p-3 text-xs space-y-2">
+                    <div class="font-semibold text-zinc-400">Oppure incolla il codice dell'Host a mano:</div>
+                    <textarea id="guest-offer-input" rows="3" placeholder="Incolla qui il codice Offerta del Giocatore 1..." class="w-full rounded-lg bg-zinc-950 border border-zinc-700 p-2 text-xs text-zinc-200 font-mono focus:outline-none focus:border-cyan-500"></textarea>
+                    <button onclick="applyManualOffer()" class="w-full py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 font-bold text-white transition">Genera Risposta</button>
+                </div>
+            </div>
+
+            <!-- Step 2 Guest: mostra QR di risposta -->
+            <div id="guest-step-2" class="hidden space-y-4">
+                <div class="text-center">
+                    <span class="inline-block px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-400 text-xs font-bold uppercase tracking-wider mb-1">Giocatore 2 · Ospite (O)</span>
+                    <h2 class="text-xl font-extrabold">2. Fai scansionare a G1</h2>
+                    <p class="text-xs text-zinc-400 mt-1">Mostra questo codice al Giocatore 1. La partita si aprirà da sola!</p>
+                </div>
+
+                <div class="flex flex-col items-center justify-center py-2">
+                    <div id="guest-qr-container" class="qr-wrapper"></div>
+                </div>
+
+                <button onclick="copySDP('guest')" class="w-full py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-zinc-200 transition flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                    Copia codice di risposta
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== OVERLAY SCANNER FOTOCAMERA ==================== -->
+        <section id="view-scanner" class="hidden fixed inset-0 z-40 bg-zinc-950/95 flex flex-col items-center justify-center p-4">
+            <div class="w-full max-w-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 id="scanner-title" class="text-base font-extrabold text-white">Inquadra il codice QR</h3>
+                    <button onclick="closeScanner()" class="px-3 py-1.5 rounded-lg bg-zinc-800 text-xs font-bold text-zinc-200">Annulla</button>
+                </div>
+                <div class="relative rounded-2xl overflow-hidden bg-black border-2 border-zinc-700 aspect-square w-full">
+                    <video id="scanner-video" class="w-full h-full object-cover" playsinline muted></video>
+                    <canvas id="scanner-canvas" class="hidden"></canvas>
+                    <!-- Mirino grafico -->
+                    <div class="absolute inset-8 border-2 border-emerald-400/80 rounded-2xl pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"></div>
+                </div>
+                <p id="scanner-error" class="hidden text-center text-xs text-rose-400 font-medium bg-rose-500/10 border border-rose-500/20 rounded-xl p-3"></p>
+                <p class="text-center text-xs text-zinc-400">Alza la luminosità dell'altro schermo se fatica a leggere.</p>
+            </div>
+        </section>
+
+        <!-- ==================== SCHERMATA 4: GIOCO (TRIS) ==================== -->
+        <section id="view-game" class="hidden space-y-5">
+            <!-- Barra stato connessione -->
+            <div class="flex items-center justify-between px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800">
+                <div class="flex items-center gap-2">
+                    <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span id="status-text" class="text-xs font-semibold text-emerald-400">Connesso in locale P2P</span>
+                </div>
+                <span id="my-role-badge" class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300">Sei: X</span>
+            </div>
+
+            <!-- Punteggio -->
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800">
+                    <div class="text-[11px] font-bold text-emerald-400 uppercase">X · G1</div>
+                    <div id="score-x" class="text-2xl font-black mt-0.5">0</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800">
+                    <div class="text-[11px] font-bold text-zinc-400 uppercase">Pareggi</div>
+                    <div id="score-draw" class="text-2xl font-black mt-0.5">0</div>
+                </div>
+                <div class="p-2.5 rounded-xl bg-zinc-900 border border-zinc-800">
+                    <div class="text-[11px] font-bold text-cyan-400 uppercase">O · G2</div>
+                    <div id="score-o" class="text-2xl font-black mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Indicatore Turno -->
+            <div id="turn-banner" class="py-3 px-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-center font-extrabold text-base text-emerald-300 transition-all">
+                Tocca a te! (X)
+            </div>
+
+            <!-- Griglia Tris 3x3 -->
+            <div id="board" class="grid grid-cols-3 gap-3 aspect-square w-full max-w-[340px] mx-auto">
+                <!-- Generata da JS -->
+            </div>
+
+            <!-- Pulsante Rivincita -->
+            <div class="pt-1 flex justify-center">
+                <button id="btn-rematch" onclick="requestRematch()" class="hidden w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-zinc-950 font-extrabold text-sm shadow-lg shadow-emerald-500/20 transition active:scale-[0.98]">
+                    🔄 Rivincita!
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer discreto -->
+    <footer class="w-full max-w-md mx-auto px-4 pb-4 text-center text-[11px] text-zinc-600">
+        100% Serverless · WebRTC DataChannel · QR Pairing
+    </footer>
+
+    <script>
+        // ==================== STATO GLOBALE ====================
+        let mode = null;          // 'host' | 'guest' | 'local'
+        let mySymbol = 'X';       // 'X' per Host, 'O' per Guest
+        let currentTurn = 'X';
+        let board = Array(9).fill(null);
+        let gameOver = false;
+        let scores = { X: 0, O: 0, draw: 0 };
+
+        // WebRTC
+        let pc = null;
+        let dataChannel = null;
+        let lastGeneratedCode = '';
+
+        // Scanner Fotocamera
+        let scannerStream = null;
+        let scannerAnimationId = null;
+        let scannerTarget = null; // 'host-answer' | 'guest-offer'
+
+        const WIN_COMBOS = [
+            [0,1,2], [3,4,5], [6,7,8],
+            [0,3,6], [1,4,7], [2,5,8],
+            [0,4,8], [2,4,6]
+        ];
+
+        // ==================== UTILITY UI ====================
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.className = `fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-sm font-semibold shadow-2xl transition-all max-w-[90vw] text-center border ${
+                isError
+                    ? 'bg-rose-950 border-rose-500/50 text-rose-200'
+                    : 'bg-zinc-800 border-zinc-600 text-white'
+            }`;
+            toast.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 3200);
+        }
+
+        function showView(viewId) {
+            ['view-home', 'view-host', 'view-guest', 'view-game'].forEach(id => {
+                document.getElementById(id).classList.toggle('hidden', id !== viewId);
+            });
+            document.getElementById('btn-home').classList.toggle('hidden', viewId === 'view-home');
+        }
+
+        function resetToHome() {
+            closeScanner();
+            if (dataChannel) { try { dataChannel.close(); } catch(e){} dataChannel = null; }
+            if (pc) { try { pc.close(); } catch(e){} pc = null; }
+            mode = null;
+            scores = { X: 0, O: 0, draw: 0 };
+            updateScoreUI();
+            showView('view-home');
+        }
+
+        // ==================== COMPRESSIONE SDP LEGGERA PER QR ====================
+        // Riduce la dimensione dell'SDP così il codice QR è molto più facile da scansionare
+        function encodeSDP(desc) {
+            const payload = { t: desc.type === 'offer' ? 'o' : 'a', s: desc.sdp };
+            return btoa(JSON.stringify(payload));
+        }
+
+        function decodeSDP(code) {
+            const clean = code.trim().replace(/\s+/g, '');
+            const obj = JSON.parse(atob(clean));
+            return new RTCSessionDescription({
+                type: obj.t === 'o' ? 'offer' : 'answer',
+                sdp: obj.s
+            });
+        }
+
+        function renderQR(containerId, text) {
+            const el = document.getElementById(containerId);
+            el.innerHTML = '';
+            // Livello di correzione L per mantenere il QR più pulito e scansionabile con stringhe lunghe
+            new QRCode(el, {
+                text: text,
+                width: 240,
+                height: 240,
+                colorDark: '#000000',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.L
+            });
+            el.classList.remove('hidden');
+        }
+
+        function copySDP(role) {
+            if (!lastGeneratedCode) return;
+            // Uso di textarea + execCommand per massima compatibilità anche su iOS/iframe
+            const temp = document.createElement('textarea');
+            temp.value = lastGeneratedCode;
+            document.body.appendChild(temp);
+            temp.select();
+            temp.setSelectionRange(0, 99999);
+            try {
+                document.execCommand('copy');
+                showToast('Codice copiato negli appunti!');
+            } catch (e) {
+                showToast('Impossibile copiare automaticamente.', true);
+            }
+            document.body.removeChild(temp);
+        }
+
+        // ==================== WEBRTC OFFLINE (NO SERVER) ====================
+        function createPeerConnection() {
+            // Nessun iceServer necessario per la rete locale (LAN / Hotspot)
+            const conn = new RTCPeerConnection({ iceServers: [] });
+
+            conn.onconnectionstatechange = () => {
+                if (conn.connectionState === 'disconnected' || conn.connectionState === 'failed' || conn.connectionState === 'closed') {
+                    if (mode !== 'local' && !document.getElementById('view-game').classList.contains('hidden')) {
+                        const dot = document.getElementById('status-dot');
+                        const txt = document.getElementById('status-text');
+                        dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                        txt.className = 'text-xs font-semibold text-rose-400';
+                        txt.textContent = 'Connessione persa';
+                    }
+                }
+            };
+            return conn;
+        }
+
+        function waitForIceGathering(conn) {
+            return new Promise(resolve => {
+                if (conn.iceGatheringState === 'complete') {
+                    resolve();
+                } else {
+                    const timer = setTimeout(resolve, 2500); // Timeout di sicurezza
+                    conn.addEventListener('icegatheringstatechange', () => {
+                        if (conn.iceGatheringState === 'complete') {
+                            clearTimeout(timer);
+                            resolve();
+                        }
+                    });
+                }
+            });
+        }
+
+        function setupDataChannel(channel) {
+            dataChannel = channel;
+            dataChannel.onopen = () => {
+                closeScanner();
+                showToast('Connessi in locale P2P!');
+                startGameScreen();
+            };
+            dataChannel.onmessage = (event) => {
+                try {
+                    const msg = JSON.parse(event.data);
+                    if (msg.type === 'move') {
+                        applyMove(msg.index, msg.symbol, false);
+                    } else if (msg.type === 'rematch') {
+                        resetBoard(msg.starter);
+                        showToast('Nuova partita iniziata!');
+                    }
+                } catch (e) {
+                    console.error('Errore messaggio P2P:', e);
+                }
+            };
+        }
+
+        // --- FLUSSO HOST (GIOCATORE 1) ---
+        async function startAsHost() {
+            mode = 'host';
+            mySymbol = 'X';
+            showView('view-host');
+            document.getElementById('host-qr-loading').classList.remove('hidden');
+            document.getElementById('host-qr-container').classList.add('hidden');
+
+            try {
+                pc = createPeerConnection();
+                const ch = pc.createDataChannel('tris');
+                setupDataChannel(ch);
+
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+                await waitForIceGathering(pc);
+
+                lastGeneratedCode = encodeSDP(pc.localDescription);
+                document.getElementById('host-qr-loading').classList.add('hidden');
+                renderQR('host-qr-container', lastGeneratedCode);
+            } catch (err) {
+                console.error(err);
+                showToast('Errore nella creazione dell\'offerta WebRTC.', true);
+            }
+        }
+
+        async function handleHostAnswerCode(code) {
+            try {
+                const answerDesc = decodeSDP(code);
+                if (answerDesc.type !== 'answer') {
+                    showToast('Questo non è un codice di Risposta di G2!', true);
+                    return;
+                }
+                await pc.setRemoteDescription(answerDesc);
+                showToast('Risposta ricevuta, connessione in corso...');
+            } catch (err) {
+                console.error(err);
+                showToast('Codice di risposta non valido.', true);
+            }
+        }
+
+        function applyManualAnswer() {
+            const val = document.getElementById('host-answer-input').value;
+            if (!val.trim()) return;
+            handleHostAnswerCode(val);
+        }
+
+        // --- FLUSSO GUEST (GIOCATORE 2) ---
+        function startAsGuest() {
+            mode = 'guest';
+            mySymbol = 'O';
+            showView('view-guest');
+            document.getElementById('guest-step-1').classList.remove('hidden');
+            document.getElementById('guest-step-2').classList.add('hidden');
+        }
+
+        async function handleGuestOfferCode(code) {
+            try {
+                const offerDesc = decodeSDP(code);
+                if (offerDesc.type !== 'offer') {
+                    showToast('Questo non è un codice Offerta dell\'Host!', true);
+                    return;
+                }
+                pc = createPeerConnection();
+                pc.ondatachannel = (event) => setupDataChannel(event.channel);
+
+                await pc.setRemoteDescription(offerDesc);
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await waitForIceGathering(pc);
+
+                lastGeneratedCode = encodeSDP(pc.localDescription);
+                document.getElementById('guest-step-1').classList.add('hidden');
+                document.getElementById('guest-step-2').classList.remove('hidden');
+                renderQR('guest-qr-container', lastGeneratedCode);
+                showToast('Risposta generata! Mostra il QR a G1.');
+            } catch (err) {
+                console.error(err);
+                showToast('Codice Offerta non valido.', true);
+            }
+        }
+
+        function applyManualOffer() {
+            const val = document.getElementById('guest-offer-input').value;
+            if (!val.trim()) return;
+            handleGuestOfferCode(val);
+        }
+
+        // --- FLUSSO TEST DEMO LOCALE ---
+        function startLocalDemo() {
+            mode = 'local';
+            mySymbol = 'X';
+            scores = { X: 0, O: 0, draw: 0 };
+            updateScoreUI();
+            startGameScreen();
+        }
+
+        // ==================== SCANNER FOTOCAMERA (jsQR) ====================
+        async function openScanner(target) {
+            scannerTarget = target;
+            const view = document.getElementById('view-scanner');
+            const video = document.getElementById('scanner-video');
+            const errEl = document.getElementById('scanner-error');
+            const titleEl = document.getElementById('scanner-title');
+
+            titleEl.textContent = target === 'host-answer'
+                ? 'Inquadra il QR di Risposta (G2)'
+                : 'Inquadra il QR Offerta (G1)';
+            errEl.classList.add('hidden');
+            view.classList.remove('hidden');
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error('Fotocamera non supportata da questo browser. Usa il copia/incolla manuale.');
+                }
+                scannerStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment' }
+                });
+                video.srcObject = scannerStream;
+                await video.play();
+                requestAnimationFrame(scanFrame);
+            } catch (err) {
+                console.error(err);
+                errEl.textContent = err.message || 'Impossibile accedere alla fotocamera. Verifica i permessi o usa il codice manuale.';
+                errEl.classList.remove('hidden');
+            }
+        }
+
+        function scanFrame() {
+            const video = document.getElementById('scanner-video');
+            const canvas = document.getElementById('scanner-canvas');
+            if (!scannerStream) return;
+
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const qr = jsQR(imgData.data, imgData.width, imgData.height, {
+                    inversionAttempts: 'dontInvert'
+                });
+
+                if (qr && qr.data) {
+                    const data = qr.data;
+                    const target = scannerTarget;
+                    closeScanner();
+                    if (target === 'host-answer') {
+                        handleHostAnswerCode(data);
+                    } else if (target === 'guest-offer') {
+                        handleGuestOfferCode(data);
+                    }
+                    return;
+                }
+            }
+            scannerAnimationId = requestAnimationFrame(scanFrame);
+        }
+
+        function closeScanner() {
+            if (scannerAnimationId) {
+                cancelAnimationFrame(scannerAnimationId);
+                scannerAnimationId = null;
+            }
+            if (scannerStream) {
+                scannerStream.getTracks().forEach(t => t.stop());
+                scannerStream = null;
+            }
+            document.getElementById('view-scanner').classList.add('hidden');
+        }
+
+        // ==================== LOGICA DI GIOCO: TRIS ====================
+        function startGameScreen() {
+            showView('view-game');
+            const dot = document.getElementById('status-dot');
+            const txt = document.getElementById('status-text');
+            const badge = document.getElementById('my-role-badge');
+
+            if (mode === 'local') {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+                txt.className = 'text-xs font-semibold text-amber-300';
+                txt.textContent = 'Modalità Demo Locale';
+                badge.textContent = 'Stesso telefono';
+            } else {
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse';
+                txt.className = 'text-xs font-semibold text-emerald-400';
+                txt.textContent = 'Connesso in locale P2P';
+                badge.textContent = `Sei: ${mySymbol}`;
+            }
+
+            resetBoard('X');
+        }
+
+        function resetBoard(starter = 'X') {
+            board = Array(9).fill(null);
+            currentTurn = starter;
+            gameOver = false;
+            document.getElementById('btn-rematch').classList.add('hidden');
+            renderBoard();
+            updateTurnBanner();
+        }
+
+        function renderBoard() {
+            const boardEl = document.getElementById('board');
+            boardEl.innerHTML = '';
+            board.forEach((cell, idx) => {
+                const btn = document.createElement('button');
+                btn.className = 'rounded-2xl bg-zinc-900 border-2 border-zinc-800 hover:border-zinc-600 flex items-center justify-center text-5xl font-black transition active:scale-95 focus:outline-none';
+                btn.setAttribute('aria-label', `Cella ${idx + 1}`);
+
+                if (cell) {
+                    const span = document.createElement('span');
+                    span.textContent = cell;
+                    span.className = `cell-pop ${cell === 'X' ? 'text-emerald-400' : 'text-cyan-400'}`;
+                    btn.appendChild(span);
+                }
+
+                btn.onclick = () => onCellClick(idx);
+                boardEl.appendChild(btn);
+            });
+        }
+
+        function onCellClick(idx) {
+            if (gameOver || board[idx] !== null) return;
+
+            if (mode !== 'local' && currentTurn !== mySymbol) {
+                showToast("Attendi il turno dell'avversario!");
+                return;
+            }
+
+            const symbolToPlay = mode === 'local' ? currentTurn : mySymbol;
+            applyMove(idx, symbolToPlay, mode !== 'local');
+        }
+
+        function applyMove(idx, symbol, sendOverNetwork) {
+            if (board[idx] !== null || gameOver) return;
+            board[idx] = symbol;
+
+            if (sendOverNetwork && dataChannel && dataChannel.readyState === 'open') {
+                dataChannel.send(JSON.stringify({ type: 'move', index: idx, symbol }));
+            }
+
+            renderBoard();
+
+            const winCombo = checkWinner();
+            if (winCombo) {
+                gameOver = true;
+                scores[symbol]++;
+                updateScoreUI();
+                highlightWin(winCombo);
+                const banner = document.getElementById('turn-banner');
+                if (mode === 'local') {
+                    banner.textContent = `Ha vinto ${symbol}! 🎉`;
+                    banner.className = 'py-3 px-4 rounded-2xl bg-emerald-500/20 border border-emerald-500 text-center font-extrabold text-base text-emerald-300';
+                } else if (symbol === mySymbol) {
+                    banner.textContent = 'Hai vinto! 🎉';
+                    banner.className = 'py-3 px-4 rounded-2xl bg-emerald-500/20 border border-emerald-500 text-center font-extrabold text-base text-emerald-300';
+                } else {
+                    banner.textContent = 'Hai perso! 😅';
+                    banner.className = 'py-3 px-4 rounded-2xl bg-rose-500/20 border border-rose-500 text-center font-extrabold text-base text-rose-300';
+                }
+                document.getElementById('btn-rematch').classList.remove('hidden');
+                return;
+            }
+
+            if (board.every(c => c !== null)) {
+                gameOver = true;
+                scores.draw++;
+                updateScoreUI();
+                const banner = document.getElementById('turn-banner');
+                banner.textContent = 'Pareggio! 🤝';
+                banner.className = 'py-3 px-4 rounded-2xl bg-zinc-800 border border-zinc-600 text-center font-extrabold text-base text-zinc-200';
+                document.getElementById('btn-rematch').classList.remove('hidden');
+                return;
+            }
+
+            currentTurn = currentTurn === 'X' ? 'O' : 'X';
+            updateTurnBanner();
+        }
+
+        function checkWinner() {
+            for (const combo of WIN_COMBOS) {
+                const [a, b, c] = combo;
+                if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                    return combo;
+                }
+            }
+            return null;
+        }
+
+        function highlightWin(combo) {
+            const cells = document.getElementById('board').children;
+            combo.forEach(idx => cells[idx].classList.add('winning-cell'));
+        }
+
+        function updateTurnBanner() {
+            const banner = document.getElementById('turn-banner');
+            if (mode === 'local') {
+                banner.textContent = `Turno di: ${currentTurn}`;
+                banner.className = currentTurn === 'X'
+                    ? 'py-3 px-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-center font-extrabold text-base text-emerald-300'
+                    : 'py-3 px-4 rounded-2xl bg-cyan-500/15 border border-cyan-500/40 text-center font-extrabold text-base text-cyan-300';
+            } else if (currentTurn === mySymbol) {
+                banner.textContent = `Tocca a te! (${mySymbol})`;
+                banner.className = 'py-3 px-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-center font-extrabold text-base text-emerald-300';
+            } else {
+                banner.textContent = "Attendi l'avversario...";
+                banner.className = 'py-3 px-4 rounded-2xl bg-zinc-900 border border-zinc-700 text-center font-bold text-base text-zinc-400';
+            }
+        }
+
+        function updateScoreUI() {
+            document.getElementById('score-x').textContent = scores.X;
+            document.getElementById('score-o').textContent = scores.O;
+            document.getElementById('score-draw').textContent = scores.draw;
+        }
+
+        function requestRematch() {
+            const nextStarter = Math.random() < 0.5 ? 'X' : 'O';
+            if (mode !== 'local' && dataChannel && dataChannel.readyState === 'open') {
+                dataChannel.send(JSON.stringify({ type: 'rematch', starter: nextStarter }));
+            }
+            resetBoard(nextStarter);
+        }
+    </script>
+</body>
+</html>
